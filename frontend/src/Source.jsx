@@ -3,18 +3,21 @@ import Icon from './Icons'
 
 // Backend offsets count characters as Python does, so slice by code points.
 export function locate(text, { quote, start, end }) {
+  if (!text || !quote) return null
   const chars = Array.from(text)
-  if (chars.slice(start, end).join('') === quote) return [start, end]
+  if (typeof start === 'number' && typeof end === 'number' && chars.slice(start, end).join('') === quote) {
+    return [start, end]
+  }
   const parts = text.split(quote)
   if (parts.length !== 2) return null // absent or repeated: never guess
   const from = Array.from(parts[0]).length
   return [from, from + Array.from(quote).length]
 }
 
-const STATUS_LABELS = {
-  confirmed: 'Confirmed',
-  unclear: 'Unclear',
-  missing: 'Missing',
+const STATUS_ICONS = {
+  confirmed: 'check-circle',
+  unclear: 'alert',
+  missing: 'help',
 }
 
 export default function Source({ text, active, className = '' }) {
@@ -23,8 +26,12 @@ export default function Source({ text, active, className = '' }) {
     mark.current?.scrollIntoView({ block: 'nearest' })
   }, [active])
 
-  const span = active && locate(text, active)
-  const chars = Array.from(text)
+  const ev = active?.evidence || active
+  const isReplySource = ev?.source === 'reply' && Boolean(ev?.source_text)
+  const displayText = isReplySource ? ev.source_text : text
+
+  const span = active && ev ? locate(displayText, ev) : null
+  const chars = Array.from(displayText || '')
   const cut = (a, b) => chars.slice(a, b).join('')
 
   return (
@@ -38,7 +45,6 @@ export default function Source({ text, active, className = '' }) {
         className="relative flex flex-wrap items-center justify-between gap-3 overflow-hidden px-5 py-4 md:px-6"
         style={{ background: '#994F7E', color: '#FFFFFF' }}
       >
-        {/* Subtle decorative curve on right side of header */}
         <svg
           aria-hidden="true"
           viewBox="0 0 360 100"
@@ -54,19 +60,19 @@ export default function Source({ text, active, className = '' }) {
             style={{ background: '#F7CFDB', color: '#452343' }}
             aria-hidden="true"
           >
-            <Icon name="file" size={18} />
+            <Icon name={isReplySource ? 'chat' : 'file'} size={18} />
           </span>
           <div>
             <h3 className="font-heading text-base font-bold leading-tight text-white md:text-lg">
-              Original Client Request
+              {isReplySource ? 'Client Clarification Reply' : 'Original Client Request'}
             </h3>
             <p className="text-xs text-white/85">
-              Source message for quote checks
+              {isReplySource ? 'Evidence matched from client reply' : 'Source message for quote checks'}
             </p>
           </div>
         </div>
 
-        <div className="relative z-10">
+        <div className="relative z-10 flex flex-wrap items-center gap-2">
           {active && span ? (
             <span
               className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold"
@@ -77,9 +83,9 @@ export default function Source({ text, active, className = '' }) {
                 style={{ background: '#994F7E' }}
                 aria-hidden="true"
               >
-                <Icon name="check" size={10} />
+                <Icon name={STATUS_ICONS[active.status] ?? 'check'} size={10} />
               </span>
-              Verified · {STATUS_LABELS[active.status] ?? active.status}
+              Verified · {active.status.charAt(0).toUpperCase() + active.status.slice(1)}
             </span>
           ) : (
             <span
@@ -104,7 +110,7 @@ export default function Source({ text, active, className = '' }) {
               {cut(span[1])}
             </>
           ) : (
-            text
+            displayText
           )}
         </p>
 
@@ -116,15 +122,19 @@ export default function Source({ text, active, className = '' }) {
         )}
 
         {active && span && (
-          <div className="mt-4 flex items-center gap-2 text-xs font-semibold" style={{ color: '#12633B' }}>
-            <span
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
-              style={{ background: '#16944F' }}
-              aria-hidden="true"
-            >
-              <Icon name="check" size={12} />
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold" style={{ color: '#12633B' }}>
+            <span className="inline-flex items-center gap-2">
+              <span
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                style={{ background: '#16944F' }}
+                aria-hidden="true"
+              >
+                <Icon name="check" size={12} />
+              </span>
+              <span>
+                Exact match verified in {isReplySource ? 'client reply' : 'original request'} (characters {span[0]}–{span[1]})
+              </span>
             </span>
-            <span>Exact match verified (characters {span[0]}–{span[1]})</span>
           </div>
         )}
 

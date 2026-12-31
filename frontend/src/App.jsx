@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { analyze, sendReply, DEMO } from './api'
+import { analyze, sendClarify, DEMO, API_URL } from './api'
 import { SAMPLE } from './mock'
 import Source from './Source'
 import Icon from './Icons'
@@ -26,9 +26,10 @@ const NAV_ITEMS = [
 const formatTime = (d = new Date()) =>
   d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-const priorityOf = (index) => {
-  if (index <= 1) return { label: 'High priority', cls: 'status-missing' }
-  if (index === 2) return { label: 'Medium priority', cls: 'status-unclear' }
+const priorityOf = (priority, index) => {
+  const p = priority ?? (index <= 1 ? 1 : index === 2 ? 2 : 3)
+  if (p === 1) return { label: 'High priority', cls: 'status-missing' }
+  if (p === 2) return { label: 'Medium priority', cls: 'status-unclear' }
   return { label: 'Standard', cls: 'status-neutral' }
 }
 
@@ -180,8 +181,15 @@ export default function App() {
     return checklist().map((i) => `[${i.done ? 'x' : ' '}] ${valueOf(i)}`).join('\n')
   }
 
-  const formatQuestion = (q, n) =>
-    `${n + 1}. ${q.text}${q.options.length ? ` ${q.options.map((o, k) => `${'ABC'[k] ?? k + 1}) ${o}`).join('  ')}` : ''}`
+  const formatQuestion = (q, n) => {
+    const num = q.number ?? n + 1
+    const opts = q.choices?.length
+      ? q.choices.map((c) => `${c.label}) ${c.text}`).join('  ')
+      : q.options?.length
+        ? q.options.map((o, k) => `${'ABC'[k] ?? k + 1}) ${o}`).join('  ')
+        : ''
+    return `${num}. ${q.text}${opts ? ` ${opts}` : ''}`
+  }
 
   const questionsText = () => (data ? data.questions.map((q, n) => formatQuestion(q, n)).join('\n') : '')
 
@@ -217,7 +225,7 @@ export default function App() {
     run(async () => {
       const result = await analyze(input)
       if (data) saveDraftSnapshot(data, `${data.title} (previous draft)`)
-      setData({ source: input, ...result })
+      setData(result)
       setAnalyzedAt(formatTime())
       setActive(null)
       setChanges([])
@@ -238,31 +246,90 @@ export default function App() {
   function onReply() {
     if (!reply.trim()) return setNote("Paste the client's reply first.")
     run(async () => {
-      const { updates } = await sendReply({ request: data.source, items: data.items, questions: data.questions, reply })
+      const res = await sendClarify({
+        previous: data.raw,
+        reply,
+        items: data.items,
+        questions: data.questions,
+      })
+      const updates = res.updates || []
       if (!updates.length) return setNote('No answers were recognised. Type them into the brief by hand.')
+
+      const updatedReqs = res.analysis?.items || []
       const mapped = updates.map((u) => {
-        const i = data.items.find((x) => x.id === u.itemId)
-        if (!i) return null
-        const held = u.conflict || i.edited
-        if (!held) patch(i.id, { value: u.value, fromReply: true })
+        const reqId = u.requirement_id
+        const existing = data.items.find((x) => x.id === reqId)
+        const nextItem = updatedReqs.find((x) => x.id === reqId)
+        const q = data.questions.find((x) => x.id === u.question_id || x.itemId === reqId)
+        const label = existing?.text || nextItem?.text || q?.text || 'Requirement'
+        const oldVal = existing ? (valueOf(existing) || 'To be confirmed') : 'To be confirmed'
+
+        const userEdited = Boolean(existing?.edited)
+        const isUpdated = u.status === 'Updated'
+        const isUnresolved = u.status === 'Unresolved'
+        const held = u.status === 'Conflict' || (isUpdated && userEdited)
+
+        const newVal = nextItem?.text && nextItem.text !== existing?.text ? nextItem.text : u.answer
+
         return {
           ...u,
-          label: i.text,
-          old: valueOf(i) || 'To be confirmed',
+          itemId: reqId,
+          label,
+          old: oldVal,
+          value: newVal,
           held,
-          why: u.conflict || (i.edited ? 'You edited this field' : ''),
+          unresolved: isUnresolved && !held,
+          applied: isUpdated && !held,
+          nextItem,
+          why: u.status === 'Conflict' ? u.reason : userEdited ? 'You edited this field' : u.reason,
         }
-      }).filter(Boolean)
+      })
+
+      setData((prev) => {
+        const prevMap = new Map(prev.items.map((i) => [i.id, i]))
+        let mergedItems
+        if (updatedReqs.length) {
+          mergedItems = updatedReqs.map((next) => {
+            const old = prevMap.get(next.id)
+            const upd = mapped.find((m) => m.itemId === next.id)
+            if (old?.edited) return old // Protect manual user edits
+            if (upd?.applied) {
+              return {
+                ...next,
+                done: old?.done ?? false,
+                fromReply: true,
+                value: next.status === 'confirmed' ? next.text : (upd.answer || next.text),
+              }
+            }
+            if (old) return { ...next, value: old.value, done: old.done, fromReply: old.fromReply }
+            return next
+          })
+        } else {
+          mergedItems = prev.items.map((i) => {
+            const upd = mapped.find((m) => m.itemId === i.id && m.applied)
+            return upd ? { ...i, value: upd.value, fromReply: true } : i
+          })
+        }
+
+        return {
+          ...prev,
+          items: mergedItems,
+          questions: res.analysis?.questions?.length ? res.analysis.questions : prev.questions,
+          raw: res.analysis?.raw || prev.raw,
+          backendBrief: res.analysis?.backendBrief || prev.backendBrief,
+        }
+      })
 
       setChanges(mapped)
-      const appliedItems = mapped.filter((c) => !c.held).map((c) => c.itemId)
-      setAnsweredIds((prev) => [...new Set([...prev, ...appliedItems])])
+      const appliedIds = mapped.filter((c) => c.applied && c.itemId).map((c) => c.itemId)
+      if (appliedIds.length) setAnsweredIds((prev) => [...new Set([...prev, ...appliedIds])])
+
       setReplyLog((prev) => [
         {
           id: `rep-${Date.now()}`,
           time: formatTime(),
           reply: reply.trim(),
-          applied: mapped.filter((c) => !c.held).length,
+          applied: mapped.filter((c) => c.applied).length,
           held: mapped.filter((c) => c.held).length,
         },
         ...prev,
@@ -300,7 +367,7 @@ export default function App() {
   const visibleItems = data
     ? data.items.filter((i) => statusFilter === 'all' || i.status === statusFilter)
     : []
-  const appliedChanges = changes.filter((c) => !c.held)
+  const appliedChanges = changes.filter((c) => c.applied || (!c.held && !c.unresolved))
   const heldChanges = changes.filter((c) => c.held)
   const unresolvedQuestions = data
     ? data.questions.filter((q) => !answeredIds.includes(q.itemId))
@@ -581,7 +648,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <BurstMark className="hidden h-7 w-7 sm:block" />
                   <p className="text-xs font-bold uppercase tracking-widest" style={{ color: '#994F7E' }}>
-                    Welcome back, Lekhana
+                    BriefReady Workspace
                   </p>
                 </div>
                 <h1 ref={headingRef} tabIndex={-1} className="page-title mt-1.5 text-3xl md:text-4xl">
@@ -1322,9 +1389,13 @@ export default function App() {
                 <section className="space-y-3.5">
                   <h2 className="section-title text-lg">Prioritised Questions ({data.questions.length})</h2>
                   {data.questions.map((q, n) => {
-                    const prio = priorityOf(n)
+                    const qNum = q.number ?? n + 1
+                    const prio = priorityOf(q.priority, n)
                     const isEditing = editingQuestionId === q.id
                     const isAnswered = answeredIds.includes(q.itemId)
+                    const choiceList = q.choices?.length
+                      ? q.choices
+                      : (q.options || []).map((t, k) => ({ label: 'ABC'[k] ?? String(k + 1), text: t }))
                     return (
                       <div key={q.id} className="blush-card p-5">
                         <div className="flex flex-wrap items-start gap-4">
@@ -1332,7 +1403,7 @@ export default function App() {
                             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold tabular-nums text-white"
                             style={{ background: isAnswered ? '#16944F' : '#994F7E' }}
                           >
-                            {isAnswered ? <Icon name="check" size={15} /> : n + 1}
+                            {isAnswered ? <Icon name="check" size={15} /> : qNum}
                           </span>
 
                           <div className="min-w-0 flex-1">
@@ -1363,16 +1434,16 @@ export default function App() {
                               <p className="text-[15px] font-bold" style={{ color: '#452343' }}>{q.text}</p>
                             )}
 
-                            {q.options.length > 0 && (
+                            {choiceList.length > 0 && (
                               <div className="mt-3 flex flex-wrap gap-2">
-                                {q.options.map((opt, k) => (
+                                {choiceList.map((c, k) => (
                                   <span
                                     key={k}
                                     className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium"
                                     style={{ background: '#FFF8F6', borderColor: '#EACBD5', color: '#452343' }}
                                   >
-                                    <strong style={{ color: '#994F7E' }}>{'ABC'[k] ?? k + 1})</strong>
-                                    {opt}
+                                    <strong style={{ color: '#994F7E' }}>{c.label})</strong>
+                                    {c.text}
                                   </span>
                                 ))}
                               </div>
@@ -1386,7 +1457,7 @@ export default function App() {
                                 <span>Edit</span>
                               </button>
                             )}
-                            <button type="button" className="btn-ghost" onClick={() => copy(formatQuestion(q, n), `Question ${n + 1}`)}>
+                            <button type="button" className="btn-ghost" onClick={() => copy(formatQuestion(q, n), `Question ${qNum}`)}>
                               <Icon name="copy" size={14} />
                               <span>Copy</span>
                             </button>
@@ -1476,9 +1547,20 @@ export default function App() {
                                   type="button"
                                   className="btn-outline btn-sm mt-2.5 bg-white"
                                   onClick={() => {
-                                    patch(c.itemId, { value: c.value, fromReply: true, edited: false })
-                                    setChanges(changes.map((x, j) => (j === k ? { ...x, held: false } : x)))
-                                    setAnsweredIds((prev) => [...new Set([...prev, c.itemId])])
+                                    if (c.nextItem) {
+                                      setData((prev) => ({
+                                        ...prev,
+                                        items: prev.items.map((x) =>
+                                          x.id === c.itemId
+                                            ? { ...c.nextItem, edited: false, fromReply: true, value: c.nextItem.status === 'confirmed' ? c.nextItem.text : c.value }
+                                            : x
+                                        ),
+                                      }))
+                                    } else {
+                                      patch(c.itemId, { value: c.value, fromReply: true, edited: false })
+                                    }
+                                    setChanges(changes.map((x, j) => (j === k ? { ...x, held: false, applied: true } : x)))
+                                    if (c.itemId) setAnsweredIds((prev) => [...new Set([...prev, c.itemId])])
                                   }}
                                 >
                                   Use the reply anyway
@@ -1540,7 +1622,7 @@ export default function App() {
               <div>
                 <h2 className="section-title text-base">Backend Connection</h2>
                 <p className="mt-1 text-xs leading-relaxed" style={{ color: '#705069' }}>
-                  Configured via <code className="rounded px-1.5 py-0.5 font-bold" style={{ background: '#F7CFDB', color: '#452343' }}>VITE_API_URL</code>. No API keys are stored in the frontend.
+                  Connected to <code className="rounded px-1.5 py-0.5 font-bold" style={{ background: '#F7CFDB', color: '#452343' }}>{DEMO ? 'Demo Mode' : API_URL}</code>. No API keys are stored in the frontend.
                 </p>
               </div>
               <span className={`rounded-full px-3 py-1 text-xs font-bold ${DEMO ? 'status-unclear' : 'status-confirmed'}`}>
@@ -1553,11 +1635,11 @@ export default function App() {
               <div className="space-y-3 text-xs" style={{ color: '#452343' }}>
                 <div className="rounded-xl border p-4" style={{ background: '#FFF8F6', borderColor: '#EACBD5' }}>
                   <p className="font-bold">POST /analyze</p>
-                  <p className="mt-1" style={{ color: '#705069' }}>Sends <code>{'{ request }'}</code> · Returns title, items with Python character quote offsets, and prioritised questions.</p>
+                  <p className="mt-1" style={{ color: '#705069' }}>Sends <code>{'{ request }'}</code> · Returns <code>AnalysisResponse</code> (requirements with evidence offsets, brief, checklist, and numbered questions).</p>
                 </div>
                 <div className="rounded-xl border p-4" style={{ background: '#FFF8F6', borderColor: '#EACBD5' }}>
-                  <p className="font-bold">POST /reply</p>
-                  <p className="mt-1" style={{ color: '#705069' }}>Sends <code>{'{ request, items, questions, reply }'}</code> · Returns <code>{'{ updates: [{ itemId, value, conflict }] }'}</code>.</p>
+                  <p className="font-bold">POST /clarify</p>
+                  <p className="mt-1" style={{ color: '#705069' }}>Sends <code>{'{ previous, reply }'}</code> · Returns updated <code>analysis</code>, <code>previous_brief</code>, and <code>updates</code>.</p>
                 </div>
               </div>
             </section>
