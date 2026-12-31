@@ -42,3 +42,37 @@ def test_stable_question_numbers(monkeypatch):
         ClarifyRequest(previous=first.analysis, reply="2C"))
     assert second.analysis.requirements[1].status == "Confirmed"
     assert second.analysis.requirements[2].status == "Missing"
+    
+def test_conflict_targets_confirmed_requirement(monkeypatch):
+    from schemas import ReplyConflict
+
+    previous = AnalysisResponse(
+        original_request="Students should upload photos.",
+        project_type="event_portal",
+        requirements=[
+            Requirement(id="r1", category="Feature",
+                        description="Students upload photos",
+                        status="Confirmed"),
+            Requirement(id="r2", category="Constraint",
+                        description="Phone number privacy",
+                        status="Unclear")
+        ],
+        brief="Original brief", checklist=[],
+        questions=[Question(id="q-r2", requirement_id="r2",
+                            number=1, question="How to protect phone numbers?",
+                            priority=1)]
+    )
+    reply = "Students must not upload photos."
+    monkeypatch.setattr(clarification, "assess_reply", lambda *args: ReplyAnalysis(
+        assessments=[ReplyAssessment(question_id="q-r2", quote=reply,
+                                     decision="Conflict", reason="Contradiction")],
+        conflicts=[ReplyConflict(requirement_id="r1", quote=reply,
+                                 reason="Contradicts photo upload")]
+    ))
+    result = clarification.process_clarification(
+        ClarifyRequest(previous=previous, reply=reply)
+    )
+    assert len(result.updates) == 1
+    assert result.updates[0].status == "Conflict"
+    assert result.updates[0].requirement_id == "r1"
+    assert result.analysis.requirements[0].status == "Confirmed"

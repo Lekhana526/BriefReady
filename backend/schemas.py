@@ -97,5 +97,12 @@ class ReplyAssessment(BaseModel):
     decision: Literal["Answered", "Conflict", "Unclear"]
     reason: str
 
+class ReplyConflict(BaseModel):
+    requirement_id: str
+    quote: str
+    reason: str
+
+
 class ReplyAnalysis(BaseModel):
     assessments: list[ReplyAssessment]
+    conflicts: list[ReplyConflict] = Field(default_factory=list)

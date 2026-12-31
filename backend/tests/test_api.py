@@ -50,3 +50,16 @@ def test_api_error(monkeypatch):
     response = client.post("/analyze", json={"request": "Build a portal"})
     assert response.status_code == 502
     assert "Simulated provider failure" not in response.text
+
+def test_rate_limit(monkeypatch):
+    import security
+    security.history.clear()
+    monkeypatch.setattr(security, "MAX_REQUESTS", 2)
+    try:
+        for _ in range(2):
+            response = client.post("/analyze", json={"request": "   "})
+            assert response.status_code == 422
+        response = client.post("/analyze", json={"request": "   "})
+        assert response.status_code == 429
+    finally:
+        security.history.clear()
