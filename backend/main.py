@@ -58,3 +58,11 @@ def clarify(data: ClarifyRequest):
             status_code=502,
             detail="Clarification failed. Please try again."
         ) from None
+
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+
+frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+
+if frontend_dist.is_dir():
+    app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
