@@ -1,14 +1,29 @@
 import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from schemas import AnalyzeRequest, AnalysisResponse
-from llm_service import extract_requirements
+from schemas import (
+    AnalyzeRequest,
+    AnalysisResponse,
+    ClarifyRequest,
+    ClarifyResponse,
+    ScopeCheckRequest,
+    ScopeCheckResponse,
+    DependencyRequest,
+    DependencyNode,
+    DependencyEdge,
+    DependencyResponse,
+)
+from llm_service import (
+    extract_requirements,
+    check_scope_change,
+    map_dependencies,
+)
 from validators import validate_requirements
 from brief_generator import build_brief, build_checklist, build_questions
 from gap_detection import add_project_gaps
-from schemas import ClarifyRequest, ClarifyResponse
 from clarification import process_clarification
 from security import limit_requests
+from feasibility import build_feasibility
 
 app = FastAPI(title="BriefReady API")
 app.middleware("http")(limit_requests)
@@ -40,7 +55,8 @@ def analyze(data: AnalyzeRequest):
             requirements=validated,
             brief=build_brief(validated),
             checklist=build_checklist(validated),
-            questions=build_questions(validated, candidates)
+            questions=build_questions(validated, candidates),
+            feasibility=build_feasibility(validated)
         )
     except Exception as exc:
         print("Analysis error:", type(exc).__name__)
@@ -58,6 +74,95 @@ def clarify(data: ClarifyRequest):
         raise HTTPException(
             status_code=502,
             detail="Clarification failed. Please try again."
+        ) from None
+
+
+@app.post("/scope-check", response_model=ScopeCheckResponse)
+def scope_check(data: ScopeCheckRequest):
+    try:
+        ai_result = check_scope_change(data.previous, data.new_request)
+        valid_ids = {r.id for r in data.previous.requirements}
+        cleaned_items = []
+        for item in ai_result.items:
+            matched_id = (
+                item.matched_requirement_id
+                if item.matched_requirement_id in valid_ids
+                else None
+            )
+            cleaned_items.append(
+                item.model_copy(update={"matched_requirement_id": matched_id})
+            )
+        return ScopeCheckResponse(
+            original_brief=data.previous.brief,
+            new_request=data.new_request,
+            summary=ai_result.summary,
+            items=cleaned_items,
+        )
+    except Exception as exc:
+        print("Scope check error:", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Scope check failed. Please try again."
+        ) from None
+
+
+@app.post("/dependencies", response_model=DependencyResponse)
+def dependencies(data: DependencyRequest):
+    try:
+        ai_map = map_dependencies(data.analysis)
+        req_by_id = {r.id: r for r in data.analysis.requirements}
+
+        nodes = [
+            DependencyNode(
+                id=r.id,
+                label=r.description,
+                status=r.status,
+                category=r.category,
+            )
+            for r in data.analysis.requirements
+        ]
+
+        edges = []
+        seen = set()
+        for dep in ai_map.dependencies:
+            if (
+                dep.requirement_id not in req_by_id
+                or dep.depends_on_id not in req_by_id
+                or dep.requirement_id == dep.depends_on_id
+            ):
+                continue
+            pair = (dep.requirement_id, dep.depends_on_id)
+            if pair in seen:
+                continue
+            seen.add(pair)
+            edges.append(
+                DependencyEdge(
+                    id=f"{dep.requirement_id}->{dep.depends_on_id}",
+                    requirement_id=dep.requirement_id,
+                    requirement_label=req_by_id[dep.requirement_id].description,
+                    depends_on_id=dep.depends_on_id,
+                    depends_on_label=req_by_id[dep.depends_on_id].description,
+                    relationship=dep.relationship,
+                    reason=dep.reason,
+                )
+            )
+
+        order = [rid for rid in ai_map.build_order if rid in req_by_id]
+        for r in data.analysis.requirements:
+            if r.id not in order:
+                order.append(r.id)
+
+        return DependencyResponse(
+            summary=ai_map.summary,
+            nodes=nodes,
+            edges=edges,
+            build_order=order,
+        )
+    except Exception as exc:
+        print("Dependency mapping error:", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Dependency mapping failed. Please try again."
         ) from None
 
 from pathlib import Path

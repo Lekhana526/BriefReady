@@ -44,6 +44,22 @@ class Question(BaseModel):
     priority: Literal[1, 2, 3]
     choices: list[Choice] = Field(default_factory=list)
 
+class FeasibilityConcern(BaseModel):
+    category: str
+    message: str
+    recommendation: str
+    requirement_id: str | None = None
+    evidence: str | None = None
+
+
+class FeasibilityReport(BaseModel):
+    status: str
+    requested_features: int
+    confirmed_features: int
+    unresolved_requirements: int
+    concerns: list[FeasibilityConcern]
+    disclaimer: str
+    
 class AnalysisResponse(BaseModel):
     original_request: str
     project_type: str
@@ -51,6 +67,7 @@ class AnalysisResponse(BaseModel):
     brief: str
     checklist: list[ChecklistItem]
     questions: list[Question]
+    feasibility: FeasibilityReport | None = None
 
 class CandidateRequirement(BaseModel):
     category: str
@@ -85,11 +102,27 @@ class ClarificationUpdate(BaseModel):
     status: Literal["Updated", "Conflict", "Unresolved"]
     reason: str
 
+class AffectedRequirement(BaseModel):
+    id: str
+    description: str
+    status: str
+
+
+class ChangeImpact(BaseModel):
+    requirement_id: str | None = None
+    change: str
+    change_status: Literal["Updated", "Conflict", "Unresolved"]
+    topics: list[str]
+    affected_requirements: list[AffectedRequirement]
+    potential_impacts: list[str]
+    recommendation: str
+    
 class ClarifyResponse(BaseModel):
     analysis: AnalysisResponse
     reply: str
     previous_brief: str
     updates: list[ClarificationUpdate]
+    impacts: list[ChangeImpact] = Field(default_factory=list)
 
 class ReplyAssessment(BaseModel):
     question_id: str
@@ -106,3 +139,79 @@ class ReplyConflict(BaseModel):
 class ReplyAnalysis(BaseModel):
     assessments: list[ReplyAssessment]
     conflicts: list[ReplyConflict] = Field(default_factory=list)
+
+
+class ScopeCheckRequest(BaseModel):
+    previous: AnalysisResponse
+    new_request: str = Field(min_length=1, max_length=12000)
+
+    @field_validator("new_request")
+    @classmethod
+    def new_request_not_blank(cls, value):
+        if not value.strip():
+            raise ValueError("Please enter the client's new request")
+        return value
+
+
+class ScopeItem(BaseModel):
+    title: str
+    classification: Literal[
+        "Already included", "Modification", "New requirement"
+    ]
+    matched_requirement_id: str | None = None
+    comparison: str
+    recommendation: str
+    quote: str = ""
+
+
+class AIScopeCheck(BaseModel):
+    summary: str
+    items: list[ScopeItem] = Field(default_factory=list)
+
+
+class ScopeCheckResponse(BaseModel):
+    original_brief: str
+    new_request: str
+    summary: str
+    items: list[ScopeItem] = Field(default_factory=list)
+
+
+class DependencyRequest(BaseModel):
+    analysis: AnalysisResponse
+
+
+class AIDependencyEdge(BaseModel):
+    requirement_id: str
+    depends_on_id: str
+    relationship: str
+    reason: str
+
+
+class AIDependencyMap(BaseModel):
+    summary: str
+    dependencies: list[AIDependencyEdge] = Field(default_factory=list)
+    build_order: list[str] = Field(default_factory=list)
+
+
+class DependencyNode(BaseModel):
+    id: str
+    label: str
+    status: str
+    category: str
+
+
+class DependencyEdge(BaseModel):
+    id: str
+    requirement_id: str
+    requirement_label: str
+    depends_on_id: str
+    depends_on_label: str
+    relationship: str
+    reason: str
+
+
+class DependencyResponse(BaseModel):
+    summary: str
+    nodes: list[DependencyNode] = Field(default_factory=list)
+    edges: list[DependencyEdge] = Field(default_factory=list)
+    build_order: list[str] = Field(default_factory=list)
