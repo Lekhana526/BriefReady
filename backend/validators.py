@@ -38,12 +38,17 @@ def validate_requirements(
                     end=utf16_offset(original, end)
                 )
 
-                # Inspect surrounding sentence for qualifiers.
+                # Inspect only the sentence containing the quote.
                 left = max(original.rfind(mark, 0, start)
                            for mark in ".!?\n") + 1
-                boundaries = [original.find(mark, end) for mark in ".!?\n"]
-                right = min((p for p in boundaries if p != -1),
-                            default=len(original))
+                if quote.rstrip().endswith((".", "!", "?")) or quote.endswith("\n"):
+                    right = end
+                else:
+                    boundaries = [original.find(mark, end)
+                                  for mark in ".!?\n"]
+                    right = min((p for p in boundaries if p != -1),
+                                default=len(original))
+                context = original[left:right]
                 context = original[left:right]
 
                 if re.search(CAUTION, context, re.IGNORECASE):

@@ -11,6 +11,7 @@ from clarification import process_clarification
 from security import limit_requests
 
 app = FastAPI(title="BriefReady API")
+app.middleware("http")(limit_requests)
 
 origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
 if os.getenv("FRONTEND_URL"):

@@ -60,3 +60,12 @@ def test_missing():
     )[0]
     assert result.status == "Missing"
     assert result.evidence is None
+    
+def test_next_sentence_negation():
+    result = validate_requirements(
+        "Volunteers must approve claims. Do not publish phone numbers.",
+        [candidate("Volunteers must approve claims.")]
+    )[0]
+    assert result.status == "Confirmed"
+    assert not result.review_required
+    
