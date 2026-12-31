@@ -5,6 +5,8 @@ from schemas import (
 from validators import utf16_offset, VAGUE
 from brief_generator import build_brief, build_checklist
 from llm_service import assess_reply
+from feasibility import build_feasibility
+from change_impact import build_change_impacts
 
 CODE_PATTERN = r"\s*\d+\s*[A-Z](?:[\s,;]+\d+\s*[A-Z])*\s*[,.]?\s*"
 
@@ -209,10 +211,15 @@ def process_clarification(data: ClarifyRequest):
             None, reply, "Unresolved",
             "No clear answer to an existing question"
         ))
-
+    analysis.feasibility = build_feasibility(
+    analysis.requirements, updates
+    )
     return ClarifyResponse(
         analysis=analysis,
         reply=reply,
         previous_brief=previous.brief,
-        updates=updates
+        updates=updates,
+        impacts=build_change_impacts(
+            previous.requirements, updates, reply
+        )
     )

@@ -1,10 +1,13 @@
 from google import genai
 from config import GEMINI_API_KEY, GEMINI_MODEL
-from prompts import ANALYSIS_PROMPT
-from schemas import AIAnalysis
+from prompts import ANALYSIS_PROMPT, REPLY_PROMPT, SCOPE_PROMPT, DEPENDENCY_PROMPT
+from schemas import (
+    AIAnalysis,
+    ReplyAnalysis,
+    AIScopeCheck,
+    AIDependencyMap,
+)
 import json
-from prompts import REPLY_PROMPT
-from schemas import ReplyAnalysis
 
 def extract_requirements(request: str) -> AIAnalysis:
     if not GEMINI_API_KEY:
@@ -52,6 +55,69 @@ def assess_reply(previous, reply, mapped_answers=None):
         }
     )
     return ReplyAnalysis.model_validate_json(result.output_text)
+
+
+def check_scope_change(previous, new_request: str) -> AIScopeCheck:
+    if not GEMINI_API_KEY:
+        raise ValueError("Gemini API key is missing")
+
+    payload = {
+        "original_request": previous.original_request,
+        "original_brief": previous.brief,
+        "agreed_requirements": [r.model_dump() for r in previous.requirements],
+        "new_client_message": new_request,
+    }
+    client = genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options={"timeout": 45000}
+    )
+    result = client.interactions.create(
+        model=GEMINI_MODEL,
+        system_instruction=SCOPE_PROMPT,
+        input=json.dumps(payload, ensure_ascii=False),
+        store=False,
+        response_format={
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": AIScopeCheck.model_json_schema()
+        }
+    )
+    return AIScopeCheck.model_validate_json(result.output_text)
+
+
+def map_dependencies(analysis) -> AIDependencyMap:
+    if not GEMINI_API_KEY:
+        raise ValueError("Gemini API key is missing")
+
+    payload = {
+        "project_type": analysis.project_type,
+        "requirements": [
+            {
+                "id": r.id,
+                "category": r.category,
+                "description": r.description,
+                "status": r.status,
+            }
+            for r in analysis.requirements
+        ],
+    }
+    client = genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options={"timeout": 45000}
+    )
+    result = client.interactions.create(
+        model=GEMINI_MODEL,
+        system_instruction=DEPENDENCY_PROMPT,
+        input=json.dumps(payload, ensure_ascii=False),
+        store=False,
+        response_format={
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": AIDependencyMap.model_json_schema()
+        }
+    )
+    return AIDependencyMap.model_validate_json(result.output_text)
+
 
 if __name__ == "__main__":
     sample = (
