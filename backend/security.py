@@ -6,10 +6,14 @@ from fastapi.responses import JSONResponse
 history = {}
 MAX_REQUESTS = 10
 WINDOW = 60
+AI_ENDPOINTS = {
+    "/analyze", "/clarify",
+    "/scope-check", "/dependencies"
+}
 
 
 async def limit_requests(request: Request, call_next):
-    if request.method == "POST" and request.url.path in ("/analyze", "/clarify"):
+    if request.method == "POST" and request.url.path in AI_ENDPOINTS:
         now = monotonic()
         for ip, times in list(history.items()):
             while times and now - times[0] >= WINDOW:
