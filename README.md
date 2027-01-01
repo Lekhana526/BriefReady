@@ -32,9 +32,6 @@ Click a screenshot to view it at full size.
 4. Flag vague wording and unanswered decisions.
 5. Generate an editable project brief and deliverables checklist.
 6. Generate prioritised, copyable clarification questions.
-
-### Improvements from Round 1
-
 7. Project-aware gap detection using templates for event portals, lost-and-found portals, e-commerce and bookings, with a general fallback.
 8. Clarification loop supporting numbered choices (for example, 1B and 2C) and custom replies; updates relevant fields and flags conflicts for review.
 9. Click-to-highlight evidence navigation using validated source offsets.
@@ -198,45 +195,6 @@ Set the Gemini key and model in the Render environment. Set `VITE_API_URL` to th
 
 Here, `analysis` is the complete raw AnalysisResponse returned by `/analyze` or the updated analysis returned by `/clarify`, not a display-formatted project summary.
 
-## Example walkthrough
-
-Paste this fictional request:
-
-> Build a college lost-and-found portal. Students must upload found-item photos. Everyone can view the photos. Volunteers must approve claims. After approval, the portal sends an email to the claimant. SMS alerts are optional and still to be decided. Launch ASAP.
-
-1. Analyse the request and inspect the confirmed, unclear and missing groups.
-2. Click a verified quote to see the original wording and open the editable brief.
-3. In Feasibility, review timeline and unresolved information. In Dependencies, inspect the suggested relationships.
-4. In Scope Check, paste: “Keep the email after volunteer approval. Send an SMS when a claim is submitted. Change photo access to logged-in students only.” Review whether each request is already included, new or modified.
-5. In Clarification, paste: “Only logged-in students should be able to view found-item photos. The launch date is 31 January 2027.” The date can be updated, while the access conflict is held for review and potential impacts are shown.
-
-This is synthetic data,just for testing.
-
-## Testing
-
-Run the automated tests from `backend`:
-
-```powershell
-# Windows
-.\.venv\Scripts\python.exe -m pytest -q
-```
-
-```bash
-# macOS / Linux (activated virtual environment)
-python -m pytest -q
-```
-
-The suite covers exact and fabricated quotes, negation, repeated quotes, emoji offsets, missing evidence, input errors, API error handling, stable question numbering, conflict targeting, feasibility, change impact, scope comparison, dependency mapping and rate limiting. API unit tests use stubbed AI responses; they are not a live model accuracy benchmark.
-
-### Automated test results (1 January 2027)
-
-| Version tested | Result |
-| --- | --- |
-| Fresh clone of GitHub main at `57f4cf3`, Python 3.13.5 | **24 passed in 4.71s** |
-| Same checkout with the updated `security.py` and new `tests/test_rate_limits.py` | **29 passed in 1.40s** |
-
-The five new regression cases verify HTTP 429 protection on each of the four AI endpoints and confirm that those endpoints share one rate-limit budget. The tests do not call the live Gemini API.
-
 ### Fresh-clone setup verification (1 January 2027)
 
 A new checkout was installed and tested in an independent Linux environment using Python 3.13.5, Node.js 24.24.0 and npm 11.21.3. Backend dependencies installed, `npm ci` succeeded, the Vite production build succeeded, and the local FastAPI server, health check, API documentation, Vite dev server and combined build all returned HTTP 200.
@@ -245,33 +203,6 @@ The cloud environment required a writable npm cache and an alternative Python vi
 
 [Fresh-clone verification and test output](docs/testing/fresh-clone-verification.txt).
 
-### Manual end-to-end testing
-
-Manual end-to-end checks on the public Render deployment on 1 January 2027 exercised all 13 features using synthetic lost-and-found and telescope booking requests. A further screenshot walkthrough that afternoon returned 11 requirements (5 Confirmed, 2 Unclear, 4 Missing) and 6 questions for the lost-and-found request. A follow-up reply updated the launch date, kept the original public-access requirement in conflict review, and suggested two impact reports. Observed results across the checks included:
-
-| Test | Observed outcome |
-| --- | --- |
-| Vague launch timing | Flagged as Unclear; a specific client date updated the brief |
-| Exact evidence after an emoji | Click highlighted the correct span of the original request |
-| Booking-specific gaps | Availability, cancellation and overlapping-booking decisions surfaced |
-| Editable brief | Edited title and checked checklist item retained after clarification |
-| Scope comparison | Booking reservations already included; PDF receipts new; replacement of email with SMS a modification |
-| Feasibility report | Deadline and budget gaps surfaced with suggested actions |
-| Dependency mapper | Booking action shown before confirmation email |
-| Change impact / conflict | Proposed replacement of confirmation email held for review with potential related impacts |
-
-These are functional test results, not proof of perfect classification accuracy or production load capacity.
-
-## Responsible design and known limitations
-
-- The application warns users to remove confidential information before analysis. Requests are processed by Gemini; draft edits and reply history are session-only, not a permanent database.
-- The Gemini API key is stored in backend environment variables, not frontend code.
-- Input length and output schema are validated; safe errors are shown on failures.
-- The updated rate-limit middleware protects all four AI POST routes: `/analyze`, `/clarify`, `/scope-check` and `/dependencies`. It permits 10 requests per client address per 60 seconds, shared across the routes, then returns HTTP 429 and a Retry-After header. `GET /health` is unaffected. The rate-limit update has been deployed on Render and verified through automated regression tests. This in-memory, per-process limit is a basic guard, not a complete guarantee against distributed abuse or Gemini quota exhaustion.
-- The tool never sends messages to clients or automatically approves a scope change.
-- A model can still misinterpret a real quote, group multiple requirements together or suggest duplicate missing decisions.
-- A previously optional feature may be categorised as a modification rather than newly requested scope; users must review the comparison before accepting it.
-- The dependency graph and feasibility report are planning suggestions, not a guaranteed build order or effort estimate. The backend reports use the raw analysis, which may not include manual draft edits.
 
 ## Roadmap
 
@@ -288,7 +219,6 @@ Longer-term possibilities such as multi-user collaboration or consent-based inte
 
 ## Project structure
 
-```text
 BriefReady/
 ├── README.md
 ├── docs/
@@ -306,17 +236,35 @@ BriefReady/
 │   ├── clarification.py
 │   ├── feasibility.py
 │   ├── change_impact.py
+│   ├── file_extractor.py
 │   ├── security.py
 │   ├── requirements.txt
 │   ├── .env.example
 │   ├── test_validators.py
 │   └── tests/
+│       ├── test_api.py
+│       ├── test_clarification.py
 │       └── test_rate_limits.py
 └── frontend/
-    ├── src/
+    ├── index.html
     ├── package.json
-    └── package-lock.json
-```
+    ├── package-lock.json
+    ├── postcss.config.js
+    ├── tailwind.config.js
+    ├── vite.config.js
+    ├── README.md
+    ├── .env.example
+    ├── .gitignore
+    └── src/
+        ├── App.jsx
+        ├── DependencyGraph.jsx
+        ├── FeasibilityPanel.jsx
+        ├── Icons.jsx
+        ├── Source.jsx
+        ├── api.js
+        ├── index.css
+        ├── main.jsx
+        └── mock.js
 
 ## Team and contributions
 
@@ -327,12 +275,3 @@ BriefReady/
 - **Both:** Shared research, testing, bug fixes, integration and final documentation.
 
 Significant AI assistance: Google Gemini is the runtime model; ChatGPT was used for development guidance, troubleshooting and documentation assistance. The team implemented, integrated, tested and deployed the project.
-
-## Research
-
-- [Naming the Pain in Requirements Engineering (NaPiRE, 2016)](https://arxiv.org/pdf/1611.10288#page=19)
-- [Requirements are Slipping Through the Gaps (Bjarnason et al., 2011)](https://lup.lub.lu.se/record/2062930)
-- [PMI, Pulse of the Profession: Requirements Management (2014)](https://www.pmi.org/-/media/pmi/documents/public/pdf/learning/thought-leadership/pulse/requirements-management.pdf#page=5)
-- [Practitioner discussion on incomplete requirements (r/freelance)](https://www.reddit.com/r/freelance/comments/my4rwx/why_am_i_struggling_with_project_requirements/)
-
-Research is based on published sources and a public practitioner discussion; no freelancer interviews or measured time-saving claims are presented.
