@@ -216,3 +216,44 @@ def test_extract_unsupported_file():
         files={"file": ("image.png", b"\x89PNG", "image/png")},
     )
     assert response.status_code == 400
+
+def test_extract_empty_docx():
+    from io import BytesIO
+    from docx import Document
+
+    buf = BytesIO()
+    doc = Document()
+    doc.add_paragraph("   ")
+    doc.save(buf)
+    buf.seek(0)
+
+    response = client.post(
+        "/extract-file",
+        files={
+            "file": (
+                "empty.docx",
+                buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert response.status_code == 400
+    assert "No readable text" in response.json()["detail"]
+
+
+def test_extract_empty_pdf():
+    from io import BytesIO
+    from pypdf import PdfWriter
+
+    buf = BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=200)
+    writer.write(buf)
+    buf.seek(0)
+
+    response = client.post(
+        "/extract-file",
+        files={"file": ("blank.pdf", buf.getvalue(), "application/pdf")},
+    )
+    assert response.status_code == 400
+    assert "No readable text" in response.json()["detail"]
