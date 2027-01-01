@@ -1,5 +1,5 @@
 import os
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException,UploadFile,File
 from fastapi.middleware.cors import CORSMiddleware
 from schemas import (
     AnalyzeRequest,
@@ -12,6 +12,7 @@ from schemas import (
     DependencyNode,
     DependencyEdge,
     DependencyResponse,
+    FileExtractResponse,
 )
 from llm_service import (
     extract_requirements,
@@ -24,6 +25,7 @@ from gap_detection import add_project_gaps
 from clarification import process_clarification
 from security import limit_requests
 from feasibility import build_feasibility
+from file_extractor import extract_text_from_bytes
 
 app = FastAPI(title="BriefReady API")
 app.middleware("http")(limit_requests)
@@ -43,6 +45,25 @@ app.add_middleware(
 def health_check():
     return {"status": "ok"}
 
+@app.post("/extract-file", response_model=FileExtractResponse)
+async def extract_file(file: UploadFile = File(...)):
+    try:
+        content = await file.read()
+        text = extract_text_from_bytes(file.filename or "upload.txt", content)
+        return FileExtractResponse(
+            filename=file.filename or "upload.txt",
+            text=text,
+            char_count=len(text),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception as exc:
+        print("File extract error:", type(exc).__name__)
+        raise HTTPException(
+            status_code=400,
+            detail="Could not read this file. Please upload a valid .txt, .pdf, or .docx file."
+        ) from None
+        
 @app.post("/analyze", response_model=AnalysisResponse)
 def analyze(data: AnalyzeRequest):
     try:

@@ -215,3 +215,8 @@ class DependencyResponse(BaseModel):
     nodes: list[DependencyNode] = Field(default_factory=list)
     edges: list[DependencyEdge] = Field(default_factory=list)
     build_order: list[str] = Field(default_factory=list)
+    
+class FileExtractResponse(BaseModel):
+    filename: str
+    text: str
+    char_count: int
