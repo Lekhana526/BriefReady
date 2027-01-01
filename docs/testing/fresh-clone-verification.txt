@@ -1,0 +1,44 @@
+BriefReady | Independent fresh-clone verification
+Date: 1 January 2027
+Source: https://github.com/Lekhana526/BriefReady
+Baseline branch: main
+Baseline commit: 57f4cf3e73317b7ebd1bd464bcda697a75b1d517
+Environment: Linux; CPython 3.13.5; Node.js v24.24.0; npm 11.21.3.
+
+Backend dependencies installed from backend/requirements.txt in an isolated environment.
+The cloud environment lacked ensurepip for its Python 3.13 installation, so an
+isolated Python 3.13 environment was created using uv. No project dependency
+changes were needed. The initial npm install failed due to its default read-only
+cache; retrying npm ci with a writable cache installed 128 packages.
+
+Baseline automated test output (backend: python -m pytest -q):
+........................                                                 [100%]
+24 passed in 4.71s
+
+After applying the supplied backend/security.py and adding
+backend/tests/test_rate_limits.py (same fresh clone):
+.............................                                            [100%]
+29 passed in 1.40s
+
+Frontend production build output (VITE_API_URL=http://127.0.0.1:8000 npm run build):
+vite v5.4.11 building for production...
+transforming...
+✓ 37 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.72 kB │ gzip:  0.40 kB
+dist/assets/index-BJT7ZUl2.css   27.33 kB │ gzip:  6.00 kB
+dist/assets/index-DuDS62hV.js   227.74 kB │ gzip: 65.01 kB
+✓ built in 4.41s
+
+Local run smoke-check output (backend and frontend started):
+http://127.0.0.1:8000/health -> 200 {"status":"ok"}
+http://127.0.0.1:8000/docs -> 200
+http://127.0.0.1:5173/ -> 200
+http://127.0.0.1:8000/ -> 200
+
+No private Gemini API key was used in this independent test environment;
+automated tests stub model calls. The public Render site separately returned
+actual analysis and clarification results using fictional requests on this
+date. The 29-test result is from the local patched version, not a claim
+that the patch has yet been merged into GitHub or redeployed on Render.
