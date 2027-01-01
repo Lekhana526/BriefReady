@@ -173,3 +173,46 @@ def test_dependencies(monkeypatch):
     assert data["edges"][0]["requirement_label"] == "Approve claims by volunteers"
     assert data["edges"][0]["depends_on_label"] == "College lost-and-found portal"
     assert data["build_order"] == ["r1", "r2"]
+    
+def test_extract_txt_file():
+    response = client.post(
+        "/extract-file",
+        files={"file": ("client_request.txt", b"Build a booking site before March.", "text/plain")},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["filename"] == "client_request.txt"
+    assert data["text"] == "Build a booking site before March."
+
+
+def test_extract_docx_file():
+    from io import BytesIO
+    from docx import Document
+
+    buf = BytesIO()
+    doc = Document()
+    doc.add_paragraph("Build a college fest portal.")
+    doc.add_paragraph("Volunteers approve claims.")
+    doc.save(buf)
+    buf.seek(0)
+
+    response = client.post(
+        "/extract-file",
+        files={
+            "file": (
+                "brief.docx",
+                buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert response.status_code == 200
+    assert "Build a college fest portal." in response.json()["text"]
+
+
+def test_extract_unsupported_file():
+    response = client.post(
+        "/extract-file",
+        files={"file": ("image.png", b"\x89PNG", "image/png")},
+    )
+    assert response.status_code == 400
