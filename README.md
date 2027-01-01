@@ -69,8 +69,6 @@ The table compares the submitted Round 1 plan with the final hackathon implement
 | Finalise an LLM provider during development | Done | Google Gemini API selected; model configured as `gemini-3.5-flash-lite` |
 | Privacy, validation and human oversight | Done | Confidentiality warning, no user database, server-side API key, safe errors and manual review |
 | API request rate limiting | Changed | Original two routes protected; an extended four-route limiter and regression tests were verified locally for this update |
-| Host frontend on Vercel and backend on Render | Changed | Both now run from a single Render web service, so judges can use one public URL |
-| Finish across three rounds | Changed | Round 2 became the final round; core work and three improvements were completed in that build window |
 | Test on synthetic/anonymised requests | Done | Automated rule/API tests and live fictional project walkthroughs |
 | Compare manual and assisted review time and measure accuracy systematically | Not done | Functional testing completed, but no controlled time-saving or accuracy study was conducted |
 
