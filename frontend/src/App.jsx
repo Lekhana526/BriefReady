@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { analyze, sendClarify, checkScope, fetchDependencies, DEMO, API_URL } from './api'
+import { analyze, sendClarify, checkScope, fetchDependencies } from './api'
 import { SAMPLE } from './mock'
 import Source from './Source'
 import DependencyGraph from './DependencyGraph'
@@ -202,7 +202,10 @@ export default function App() {
     return `${num}. ${q.text}${opts ? ` ${opts}` : ''}`
   }
 
-  const questionsText = () => (data ? data.questions.map((q, n) => formatQuestion(q, n)).join('\n') : '')
+  const questionsText = () =>
+    data
+      ? `Please reply with the question number and choice letter (for example: 1B, 2C) or your short answer:\n\n${data.questions.map((q, n) => formatQuestion(q, n)).join('\n')}`
+      : ''
 
   async function run(task) {
     setBusy(true); setNote('')
@@ -601,17 +604,12 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right: Soft pink Upload Brief button + mobile toggle */}
+          {/* Right: Status + mobile menu toggle */}
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              className="upload-pill hidden sm:inline-flex"
-              onClick={() => navigate('new')}
-            >
-              <Icon name="user" size={14} className="text-[#994F7E]" />
-              <span>Upload Brief</span>
-              <Icon name="chevron-down" size={13} className="text-[#705069]" />
-            </button>
+            <span className="status-confirmed hidden items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold sm:inline-flex">
+              <span className="h-2 w-2 rounded-full bg-[#16944F]" aria-hidden="true" />
+              Live AI Ready
+            </span>
 
             <button
               type="button"
@@ -654,12 +652,6 @@ export default function App() {
                   </button>
                 )
               })}
-            </div>
-            <div className="mt-3 border-t pt-3 sm:hidden" style={{ borderColor: '#EACBD5' }}>
-              <button type="button" className="upload-pill w-full justify-center" onClick={() => navigate('new')}>
-                <Icon name="user" size={14} className="text-[#994F7E]" />
-                <span>Upload Brief</span>
-              </button>
             </div>
           </nav>
         )}
@@ -705,12 +697,7 @@ export default function App() {
                   Turn vague client requests into verified requirements, editable briefs, and clear follow-up questions — backed by exact client quotes.
                 </p>
               </div>
-              <div className="relative z-10 flex flex-col items-end gap-1">
-                {DEMO && (
-                  <span className="status-unclear mb-1 rounded-full px-3 py-0.5 text-[11px] font-bold">
-                    Demo Mode · Sample Only
-                  </span>
-                )}
+              <div className="relative z-10 flex flex-col items-end">
                 <button type="button" className="btn-primary w-full md:w-auto" onClick={() => navigate('new')}>
                   <Icon name="plus" size={17} />
                   <span>New Analysis</span>
@@ -768,10 +755,6 @@ export default function App() {
                     Paste a client request to extract confirmed, unclear, and missing requirements with clickable quote proof.
                   </p>
                   <div className="mt-6 flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row">
-                    <button type="button" className="btn-primary" onClick={() => navigate('new')}>
-                      <Icon name="plus" size={16} />
-                      <span>New Analysis</span>
-                    </button>
                     <button
                       type="button"
                       className="btn-secondary"
@@ -938,8 +921,7 @@ export default function App() {
             <p className="flex items-start gap-2 text-xs leading-relaxed" style={{ color: '#705069' }}>
               <Icon name="shield" size={15} className="mt-0.5 shrink-0" />
               <span>
-                Please remove confidential details before analysing.{' '}
-                {DEMO ? 'Demo mode analyses the sample request locally with no AI calls.' : 'In live mode, this request is processed by your configured backend AI service.'}
+                Please remove confidential details before analysing. Your request is processed by the BriefReady AI service.
               </span>
             </p>
           </div>
@@ -1933,34 +1915,27 @@ export default function App() {
                 Settings
               </h1>
               <p className="mt-1.5 text-sm" style={{ color: '#705069' }}>
-                Workspace mode, backend contract reference, and session reset.
+                Workspace status, privacy information, and session controls.
               </p>
             </div>
 
             <section className="blush-card flex flex-wrap items-center justify-between gap-4 p-6">
               <div>
-                <h2 className="section-title text-base">Backend Connection</h2>
+                <h2 className="section-title text-base">Analysis Service</h2>
                 <p className="mt-1 text-xs leading-relaxed" style={{ color: '#705069' }}>
-                  Connected to <code className="rounded px-1.5 py-0.5 font-bold" style={{ background: '#F7CFDB', color: '#452343' }}>{DEMO ? 'Demo Mode' : API_URL}</code>. No API keys are stored in the frontend.
+                  Connected to the live BriefReady AI service for requirement analysis, scope checks, and clarification.
                 </p>
               </div>
-              <span className={`rounded-full px-3 py-1 text-xs font-bold ${DEMO ? 'status-unclear' : 'status-confirmed'}`}>
-                {DEMO ? 'Demo Mode (Sample Only)' : 'Live API Connected'}
+              <span className="status-confirmed rounded-full px-3 py-1 text-xs font-bold">
+                Live AI Ready
               </span>
             </section>
 
             <section className="blush-card p-6">
-              <h2 className="section-title mb-3 text-base">API Contract (Read-Only)</h2>
-              <div className="space-y-3 text-xs" style={{ color: '#452343' }}>
-                <div className="rounded-xl border p-4" style={{ background: '#FFF8F6', borderColor: '#EACBD5' }}>
-                  <p className="font-bold">POST /analyze</p>
-                  <p className="mt-1" style={{ color: '#705069' }}>Sends <code>{'{ request }'}</code> · Returns <code>AnalysisResponse</code> (requirements with evidence offsets, brief, checklist, and numbered questions).</p>
-                </div>
-                <div className="rounded-xl border p-4" style={{ background: '#FFF8F6', borderColor: '#EACBD5' }}>
-                  <p className="font-bold">POST /clarify</p>
-                  <p className="mt-1" style={{ color: '#705069' }}>Sends <code>{'{ previous, reply }'}</code> · Returns updated <code>analysis</code>, <code>previous_brief</code>, and <code>updates</code>.</p>
-                </div>
-              </div>
+              <h2 className="section-title mb-2 text-base">Privacy &amp; Data</h2>
+              <p className="text-xs leading-relaxed" style={{ color: '#705069' }}>
+                Your edits, saved drafts, and reply history stay in your browser for this session only. Remove confidential client details before analysing a request.
+              </p>
             </section>
 
             <section className="blush-card flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between" style={{ background: '#FEF2F2', borderColor: '#F5A3A3' }}>
