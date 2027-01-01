@@ -604,16 +604,11 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right: Status + mobile menu toggle */}
-          <div className="flex items-center gap-2.5">
-            <span className="status-confirmed hidden items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold sm:inline-flex">
-              <span className="h-2 w-2 rounded-full bg-[#16944F]" aria-hidden="true" />
-              Live AI Ready
-            </span>
-
+          {/* Right: mobile menu toggle */}
+          <div className="flex items-center gap-2.5 lg:hidden">
             <button
               type="button"
-              className="btn-ghost p-2 lg:hidden"
+              className="btn-ghost p-2"
               aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
               onClick={() => setMobileNavOpen((v) => !v)}
             >
@@ -1555,7 +1550,57 @@ export default function App() {
                 </section>
 
                 {(appliedChanges.length > 0 || heldChanges.length > 0 || changes.length > 0) && (
-                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                  <>
+                    <div className="blush-card flex flex-wrap items-center justify-between gap-3 p-4">
+                      <p className="text-sm font-semibold" style={{ color: '#452343' }}>
+                        Reply processed. Review the updates below or jump directly to your updated workspace:
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className="btn-primary btn-sm"
+                          onClick={() => {
+                            setResultsTab('requirements')
+                            navigate('results')
+                          }}
+                        >
+                          <span>View Updated Results</span>
+                          <Icon name="arrow-right" size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-outline btn-sm"
+                          onClick={() => {
+                            setResultsTab('dependencies')
+                            navigate('results')
+                            if (!depData && !depBusy) loadDependencies()
+                          }}
+                        >
+                          <Icon name="git-branch" size={14} />
+                          <span>Dependency Graph</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => {
+                            setResultsTab('feasibility')
+                            navigate('results')
+                          }}
+                        >
+                          <span>Feasibility</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-outline btn-sm"
+                          onClick={() => navigate('brief')}
+                        >
+                          <Icon name="file" size={14} />
+                          <span>Open Brief</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                     <section className="blush-card p-5" style={{ borderTop: '3px solid #16944F' }}>
                       <div className="mb-3 flex items-center justify-between gap-2">
                         <h3 className="font-heading text-base font-bold" style={{ color: '#12633B' }}>Updated</h3>
@@ -1636,6 +1681,7 @@ export default function App() {
                       )}
                     </section>
                   </div>
+                  </>
                 )}
 
                 {impacts.length > 0 && (
