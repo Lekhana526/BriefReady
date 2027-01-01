@@ -48,32 +48,6 @@ Click a screenshot to view it at full size.
 
 The user remains responsible for reviewing and agreeing the final scope with the client.
 
-## Planned vs built
-
-The table compares the submitted Round 1 plan with the final hackathon implementation.
-
-| Round 1 promise | Status | What we delivered |
-| --- | --- | --- |
-| Accept a pasted request and preserve its original wording | Done | Original Request view and source-linked analysis |
-| Extract deliverables, features, constraints, dates and responsibilities | Done | Gemini returns structured requirements; FastAPI validates the response |
-| Classify Confirmed, Unclear and Missing, and cite original text | Done | Status cards and exact evidence quotes where available |
-| Verify quotes independently; flag unsupported, ambiguous or negated wording | Done | Python validation, review flags and browser-compatible source offsets |
-| Flag vague wording and unanswered decisions | Done | Ambiguity checks and missing-field suggestions |
-| Generate an editable brief, checklist and copyable result | Done | Editable fields, checklist, copy actions and To be confirmed placeholders |
-| Generate prioritised, copyable client questions | Done | Prioritised questions with editable text, options and copy actions |
-| Warn before re-analysis and keep the previous draft | Done | Confirmation before replacing an analysis and session-only previous-draft snapshots |
-| Improvement 1: project-aware gap detection | Done | Event, lost-and-found, e-commerce and booking templates plus generic fallback |
-| Improvement 2: clarification loop | Done | Numbered choices and custom client replies; updates and unresolved/conflicting answers are shown |
-| Improvement 3: evidence navigation | Done | Click a verified quote to highlight the source text |
-| React, Tailwind CSS, Python and FastAPI | Done | Planned stack retained |
-| Finalise an LLM provider during development | Done | Google Gemini API selected; model configured as `gemini-3.5-flash-lite` |
-| Privacy, validation and human oversight | Done | Confidentiality warning, no user database, server-side API key, safe errors and manual review |
-| API request rate limiting | Changed | Original two routes protected; an extended four-route limiter and regression tests were verified locally for this update |
-| Test on synthetic/anonymised requests | Done | Automated rule/API tests and live fictional project walkthroughs |
-| Compare manual and assisted review time and measure accuracy systematically | Not done | Functional testing completed, but no controlled time-saving or accuracy study was conducted |
-
-Four more features were added during development: project feasibility, change impact, scope change detection and dependency mapping. They extend the original requirements review into project planning without replacing any core capability.
-
 ## Technology stack
 
 | Layer | Technology | Purpose |
