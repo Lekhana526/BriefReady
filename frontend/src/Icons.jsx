@@ -166,6 +166,23 @@ export default function Icon({ name, size = 18, className = '' }) {
       )
     case 'chevron-down':
       return <svg {...p}><polyline points="6 9 12 15 18 9" /></svg>
+    case 'git-branch':
+      return (
+        <svg {...p}>
+          <line x1="6" y1="3" x2="6" y2="15" />
+          <circle cx="18" cy="6" r="3" />
+          <circle cx="6" cy="18" r="3" />
+          <path d="M18 9a9 9 0 0 1-9 9" />
+        </svg>
+      )
+    case 'shield-alert':
+      return (
+        <svg {...p}>
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <line x1="12" y1="8" x2="12" y2="12" />
+          <line x1="12" y1="16" x2="12.01" y2="16" />
+        </svg>
+      )
     case 'info':
       return (
         <svg {...p}>

@@ -69,16 +69,22 @@ export function normalizeAnalysis(res) {
     checklist,
     items,
     questions,
+    feasibility: res.feasibility || null,
     raw: res,
   }
 }
 
 async function post(path, body) {
-  const res = await fetch(API_URL + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  let res
+  try {
+    res = await fetch(API_URL + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new Error('Could not connect to the backend. If you are on Vercel, ask your teammate to add this Vercel URL to backend CORS (or wait a few seconds if Render is waking up).')
+  }
   if (!res.ok) {
     let msg = 'The server could not finish this. Your text is still here, so try again.'
     try {
@@ -117,6 +123,29 @@ export async function analyze(request) {
       choices: q.options.map((t, k) => ({ label: 'ABC'[k] ?? String(k + 1), text: t })),
     })),
     checklist: [],
+    feasibility: {
+      status: 'Needs clarification',
+      requested_features: m.items.filter((i) => ['deliverable', 'feature'].includes(i.type)).length,
+      confirmed_features: m.items.filter((i) => ['deliverable', 'feature'].includes(i.type) && i.status === 'confirmed').length,
+      unresolved_requirements: m.items.filter((i) => i.status !== 'confirmed').length,
+      concerns: [
+        {
+          category: 'Timeline',
+          message: 'No exact deadline date is confirmed yet ("before the fest").',
+          recommendation: 'Confirm the target launch date before committing to a delivery schedule.',
+          requirement_id: 'i5',
+          evidence: 'before the fest',
+        },
+        {
+          category: 'Resources',
+          message: 'Budget and photo visibility rules are still missing.',
+          recommendation: 'Clarify scope boundaries and budget before starting implementation.',
+          requirement_id: 'i7',
+          evidence: null,
+        },
+      ],
+      disclaimer: 'Feasibility checks highlight risks and missing details; exact completion time cannot be claimed without full information.',
+    },
     raw: null,
   }
 }
@@ -129,23 +158,103 @@ export async function sendClarify({ previous, reply, items, questions }) {
       reply: res.reply,
       previousBrief: res.previous_brief,
       updates: res.updates || [],
+      impacts: res.impacts || [],
     }
   }
   const { updates } = mockReply({ reply, questions })
+  const mappedUpdates = updates.map((u) => {
+    const q = questions.find((x) => x.itemId === u.itemId)
+    const item = items.find((x) => x.id === u.itemId)
+    return {
+      question_id: q?.id ?? null,
+      requirement_id: u.itemId,
+      answer: u.value,
+      status: u.conflict ? 'Conflict' : 'Updated',
+      reason: u.conflict || (item ? `Updated from client reply` : ''),
+    }
+  })
   return {
     analysis: null,
     reply,
     previousBrief: '',
-    updates: updates.map((u) => {
-      const q = questions.find((x) => x.itemId === u.itemId)
-      const item = items.find((x) => x.id === u.itemId)
-      return {
-        question_id: q?.id ?? null,
-        requirement_id: u.itemId,
-        answer: u.value,
-        status: u.conflict ? 'Conflict' : 'Updated',
-        reason: u.conflict || (item ? `Updated from client reply` : ''),
-      }
-    }),
+    updates: mappedUpdates,
+    impacts: mappedUpdates
+      .filter((u) => u.status === 'Updated')
+      .map((u) => ({
+        requirement_id: u.requirement_id,
+        change: u.answer,
+        change_status: u.status,
+        topics: ['Scope & requirements'],
+        affected_requirements: items
+          .filter((i) => i.id !== u.requirement_id)
+          .slice(0, 2)
+          .map((i) => ({ id: i.id, description: i.text, status: i.status })),
+        potential_impacts: [
+          'Dependent features and assumptions should be reviewed against this answer.',
+        ],
+        recommendation: 'Review affected requirements before updating the project brief.',
+      })),
+  }
+}
+
+export async function checkScope({ previous, new_request }) {
+  if (!DEMO) {
+    return post('/scope-check', { previous, new_request })
+  }
+  return {
+    original_brief: '',
+    new_request,
+    summary: 'Demo mode: 1 new requirement detected outside the original agreed scope.',
+    items: [
+      {
+        title: 'New requested feature',
+        classification: 'New requirement',
+        matched_requirement_id: null,
+        comparison: 'Not present in the original agreed deliverables.',
+        recommendation: 'Requires a separate discussion about effort, cost and deadline.',
+        quote: new_request.trim().slice(0, 120),
+      },
+    ],
+  }
+}
+
+export async function fetchDependencies({ analysis, items }) {
+  if (!DEMO && analysis) {
+    return post('/dependencies', { analysis })
+  }
+  const nodes = (items || []).map((i) => ({
+    id: i.id,
+    label: i.text,
+    status: i.status.charAt(0).toUpperCase() + i.status.slice(1),
+    category: i.type,
+  }))
+  const edges = []
+  if (nodes.length >= 2) {
+    edges.push({
+      id: `${nodes[1].id}->${nodes[0].id}`,
+      requirement_id: nodes[1].id,
+      requirement_label: nodes[1].label,
+      depends_on_id: nodes[0].id,
+      depends_on_label: nodes[0].label,
+      relationship: 'Requires core deliverable',
+      reason: 'Dependent features require the primary deliverable to be set up first.',
+    })
+  }
+  if (nodes.length >= 3) {
+    edges.push({
+      id: `${nodes[2].id}->${nodes[1].id}`,
+      requirement_id: nodes[2].id,
+      requirement_label: nodes[2].label,
+      depends_on_id: nodes[1].id,
+      depends_on_label: nodes[1].label,
+      relationship: 'Requires item submission',
+      reason: 'Approval workflow depends on items being submitted first.',
+    })
+  }
+  return {
+    summary: 'Demo mode dependency map generated from current requirements.',
+    nodes,
+    edges,
+    build_order: nodes.map((n) => n.id),
   }
 }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { analyze, sendClarify, DEMO, API_URL } from './api'
+import { analyze, sendClarify, checkScope, fetchDependencies, DEMO, API_URL } from './api'
 import { SAMPLE } from './mock'
 import Source from './Source'
+import DependencyGraph from './DependencyGraph'
+import FeasibilityPanel from './FeasibilityPanel'
 import Icon from './Icons'
 
 const MAX = 5000
@@ -20,6 +22,7 @@ const NAV_ITEMS = [
   { id: 'new', label: 'New Analysis', icon: 'plus-circle' },
   { id: 'brief', label: 'My Briefs', icon: 'file' },
   { id: 'clarify', label: 'Clarification', icon: 'chat' },
+  { id: 'scope', label: 'Scope Check', icon: 'shield-alert' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
@@ -137,6 +140,14 @@ export default function App() {
   const [savedDrafts, setSavedDrafts] = useState([])
   const [replyLog, setReplyLog] = useState([])
 
+  // Extra features: Dependency Graph, Scope Check & Change Impacts
+  const [depData, setDepData] = useState(null)
+  const [depBusy, setDepBusy] = useState(false)
+  const [scopeInput, setScopeInput] = useState('')
+  const [scopeResult, setScopeResult] = useState(null)
+  const [scopeBusy, setScopeBusy] = useState(false)
+  const [impacts, setImpacts] = useState([])
+
   // Navigation & UI state
   const [page, setPage] = useState('dashboard') // dashboard | new | results | brief | clarify | settings
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -235,6 +246,9 @@ export default function App() {
       setConfirmNew(false)
       setStatusFilter('all')
       setResultsTab('requirements')
+      setDepData(null)
+      setScopeResult(null)
+      setImpacts([])
       setEditingItemId(null)
       setEditingGoal(false)
       setEditingQuestionId(null)
@@ -315,12 +329,14 @@ export default function App() {
           ...prev,
           items: mergedItems,
           questions: res.analysis?.questions?.length ? res.analysis.questions : prev.questions,
+          feasibility: res.analysis?.feasibility || prev.feasibility,
           raw: res.analysis?.raw || prev.raw,
           backendBrief: res.analysis?.backendBrief || prev.backendBrief,
         }
       })
 
       setChanges(mapped)
+      setImpacts(res.impacts || [])
       const appliedIds = mapped.filter((c) => c.applied && c.itemId).map((c) => c.itemId)
       if (appliedIds.length) setAnsweredIds((prev) => [...new Set([...prev, ...appliedIds])])
 
@@ -352,6 +368,10 @@ export default function App() {
     setAnsweredIds([])
     setSavedDrafts([])
     setReplyLog([])
+    setDepData(null)
+    setScopeInput('')
+    setScopeResult(null)
+    setImpacts([])
     setConfirmNew(false)
     setStatusFilter('all')
     setEditingItemId(null)
@@ -359,6 +379,33 @@ export default function App() {
     setEditingQuestionId(null)
     setNote('Workspace cleared.')
     navigate('dashboard')
+  }
+
+  async function loadDependencies() {
+    if (!data || depBusy) return
+    setDepBusy(true)
+    setNote('')
+    try {
+      const res = await fetchDependencies({ analysis: data.raw, items: data.items })
+      setDepData(res)
+    } catch (e) {
+      setNote(e.message)
+    }
+    setDepBusy(false)
+  }
+
+  async function onScopeCheck() {
+    if (!data) return setNote('Analyse an original client request first.')
+    if (!scopeInput.trim()) return setNote("Paste the client's new request first.")
+    setScopeBusy(true)
+    setNote('')
+    try {
+      const res = await checkScope({ previous: data.raw, new_request: scopeInput })
+      setScopeResult(res)
+    } catch (e) {
+      setNote(e.message)
+    }
+    setScopeBusy(false)
   }
 
   const counts = data ? snapshotCounts(data) : { confirmed: 0, unclear: 0, missing: 0 }
@@ -1030,12 +1077,47 @@ export default function App() {
                   >
                     Original Request
                   </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={resultsTab === 'dependencies'}
+                    className="pill-tab"
+                    onClick={() => {
+                      setResultsTab('dependencies')
+                      if (!depData && !depBusy) loadDependencies()
+                    }}
+                  >
+                    Dependencies
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={resultsTab === 'feasibility'}
+                    className="pill-tab"
+                    onClick={() => setResultsTab('feasibility')}
+                  >
+                    Feasibility
+                  </button>
                 </div>
 
                 {/* Tab Panel: Original Client Request */}
                 {resultsTab === 'source' && (
                   <div className="view-enter">
                     <Source text={data.source} active={active} />
+                  </div>
+                )}
+
+                {/* Tab Panel: Visual Dependency Graph */}
+                {resultsTab === 'dependencies' && (
+                  <div className="view-enter">
+                    <DependencyGraph data={depData} busy={depBusy} onRefresh={loadDependencies} />
+                  </div>
+                )}
+
+                {/* Tab Panel: Project Feasibility Report */}
+                {resultsTab === 'feasibility' && (
+                  <div className="view-enter">
+                    <FeasibilityPanel report={data.feasibility} />
                   </div>
                 )}
 
@@ -1574,6 +1656,95 @@ export default function App() {
                   </div>
                 )}
 
+                {impacts.length > 0 && (
+                  <section className="space-y-4">
+                    <div>
+                      <h2 className="section-title text-lg">
+                        Change Impact Analysis ({impacts.length})
+                      </h2>
+                      <p className="mt-0.5 text-xs" style={{ color: '#705069' }}>
+                        Consequences across the project and affected requirements that should be reviewed.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3.5">
+                      {impacts.map((imp, idx) => {
+                        const badgeCls =
+                          imp.change_status === 'Updated'
+                            ? 'status-confirmed'
+                            : imp.change_status === 'Conflict'
+                              ? 'status-missing'
+                              : 'status-unclear'
+                        const border =
+                          imp.change_status === 'Updated'
+                            ? '#16944F'
+                            : imp.change_status === 'Conflict'
+                              ? '#DC2626'
+                              : '#E45C0E'
+                        return (
+                          <div key={idx} className="blush-card p-5" style={{ borderLeft: `4px solid ${border}` }}>
+                            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-bold" style={{ color: '#452343' }}>
+                                Change: “{imp.change}”
+                              </p>
+                              <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${badgeCls}`}>
+                                {imp.change_status}
+                              </span>
+                            </div>
+
+                            {imp.topics?.length > 0 && (
+                              <div className="mb-3 flex flex-wrap gap-1.5">
+                                {imp.topics.map((t, k) => (
+                                  <span key={k} className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: '#F7CFDB', color: '#452343' }}>
+                                    {t}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {imp.potential_impacts?.length > 0 && (
+                              <div className="mb-3">
+                                <p className="mb-1.5 text-xs font-bold uppercase tracking-wider" style={{ color: '#994F7E' }}>
+                                  Potential Impacts
+                                </p>
+                                <ul className="list-disc space-y-1 pl-5 text-xs font-medium" style={{ color: '#452343' }}>
+                                  {imp.potential_impacts.map((pt, k) => (
+                                    <li key={k}>{pt}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
+                            {imp.affected_requirements?.length > 0 && (
+                              <div className="mb-3">
+                                <p className="mb-1.5 text-xs font-bold uppercase tracking-wider" style={{ color: '#994F7E' }}>
+                                  Affected Requirements to Review
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  {imp.affected_requirements.map((ar) => (
+                                    <span
+                                      key={ar.id}
+                                      className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold"
+                                      style={{ background: '#FFF8F6', borderColor: '#EACBD5', color: '#452343' }}
+                                    >
+                                      <span>{ar.description}</span>
+                                      <span className="status-neutral rounded-full px-1.5 py-0.5 text-[10px]">{ar.status}</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            <p className="text-xs font-semibold" style={{ color: '#994F7E' }}>
+                              Recommendation: {imp.recommendation}
+                            </p>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                )}
+
                 {replyLog.length > 0 && (
                   <section className="blush-card p-6">
                     <h2 className="section-title mb-3 flex items-center gap-2 text-base">
@@ -1601,7 +1772,155 @@ export default function App() {
           </div>
         )}
 
-        {/* ============ PAGE 6: SETTINGS ============ */}
+        {/* ============ PAGE 6: SCOPE CHECK ============ */}
+        {page === 'scope' && (
+          <div key="page-scope" className="view-enter mx-auto max-w-4xl space-y-6">
+            <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+              <div>
+                <nav aria-label="Breadcrumb" className="mb-2 flex items-center gap-1.5 text-xs font-semibold" style={{ color: '#705069' }}>
+                  <button type="button" className="hover:underline" onClick={() => navigate('dashboard')}>Dashboard</button>
+                  <Icon name="chevron-right" size={13} className="text-[#994F7E]" />
+                  <span style={{ color: '#452343' }}>Scope Check</span>
+                </nav>
+                <h1 ref={headingRef} tabIndex={-1} className="page-title text-3xl md:text-4xl">
+                  Scope Change Check
+                </h1>
+                <p className="mt-1.5 text-sm" style={{ color: '#705069' }}>
+                  Paste a later client message to check whether it is already included, a modification, or a brand-new requirement.
+                </p>
+              </div>
+              {data && (
+                <button type="button" className="btn-outline btn-sm" onClick={() => navigate('results')}>
+                  <span>Back to Results</span>
+                  <Icon name="arrow-right" size={14} />
+                </button>
+              )}
+            </div>
+
+            {!data ? (
+              <div className="blush-card flex flex-col items-center justify-center px-6 py-16 text-center">
+                <span className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-2xl text-white" style={{ background: '#994F7E' }}>
+                  <Icon name="shield-alert" size={24} />
+                </span>
+                <h2 className="font-heading text-lg font-bold">No agreed scope yet</h2>
+                <p className="mt-1.5 text-sm" style={{ color: '#705069' }}>
+                  Analyse the original client request first so BriefReady has a baseline scope to compare against.
+                </p>
+                <button type="button" className="btn-primary mt-5" onClick={() => navigate('new')}>
+                  New Analysis
+                </button>
+              </div>
+            ) : (
+              <>
+                <section className="blush-card p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wider" style={{ color: '#994F7E' }}>Original Agreed Scope</p>
+                      <p className="mt-0.5 text-sm font-bold" style={{ color: '#452343' }}>
+                        {data.title} · {data.items.length} tracked requirements
+                      </p>
+                    </div>
+                    <span className="status-confirmed rounded-full px-3 py-1 text-xs font-bold">
+                      {counts.confirmed} Confirmed deliverables &amp; features
+                    </span>
+                  </div>
+                </section>
+
+                <section className="blush-card p-6 md:p-7">
+                  <label htmlFor="scope-req" className="section-title mb-2 block text-base">
+                    New Client Message
+                  </label>
+                  <textarea
+                    id="scope-req"
+                    className="blush-input client min-h-[150px] resize-y p-4 text-[15px]"
+                    rows="5"
+                    maxLength={MAX}
+                    placeholder="e.g. Can we also add SMS notifications whenever someone claims an item?"
+                    value={scopeInput}
+                    onChange={(e) => setScopeInput(e.target.value)}
+                  />
+                  <div className="mt-5 flex flex-col-reverse gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: '#EACBD5' }}>
+                    <div className="flex flex-col gap-2.5 sm:flex-row">
+                      <button
+                        type="button"
+                        className="btn-outline w-full sm:w-auto"
+                        disabled={!scopeInput}
+                        onClick={() => { setScopeInput(''); setScopeResult(null) }}
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary w-full sm:w-auto"
+                        onClick={() => setScopeInput('Can we also add SMS notifications whenever someone claims an item?')}
+                      >
+                        <Icon name="spark" size={15} />
+                        <span>Try Example</span>
+                      </button>
+                    </div>
+                    <button type="button" className="btn-primary w-full sm:w-auto" disabled={scopeBusy} onClick={onScopeCheck}>
+                      <span>{scopeBusy ? 'Checking Scope…' : 'Check Scope Change'}</span>
+                      {!scopeBusy && <Icon name="arrow-right" size={16} />}
+                    </button>
+                  </div>
+                </section>
+
+                {scopeResult && (
+                  <section className="space-y-4">
+                    <div className="blush-card p-5">
+                      <h2 className="section-title text-base">Scope Comparison Summary</h2>
+                      <p className="mt-1 text-sm" style={{ color: '#452343' }}>{scopeResult.summary}</p>
+                    </div>
+
+                    <div className="space-y-3.5">
+                      {(scopeResult.items || []).map((item, idx) => {
+                        const cls =
+                          item.classification === 'Already included'
+                            ? 'status-confirmed'
+                            : item.classification === 'Modification'
+                              ? 'status-unclear'
+                              : 'status-missing'
+                        const border =
+                          item.classification === 'Already included'
+                            ? '#16944F'
+                            : item.classification === 'Modification'
+                              ? '#E45C0E'
+                              : '#DC2626'
+                        return (
+                          <div
+                            key={idx}
+                            className="blush-card p-5"
+                            style={{ borderLeft: `4px solid ${border}` }}
+                          >
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                              <h3 className="text-base font-bold" style={{ color: '#452343' }}>{item.title}</h3>
+                              <span className={`rounded-full px-3 py-1 text-xs font-bold ${cls}`}>
+                                {item.classification}
+                              </span>
+                            </div>
+                            {item.quote && (
+                              <p className="mb-2.5 rounded-xl border px-3.5 py-2 text-xs italic" style={{ background: '#FFF8F6', borderColor: '#EACBD5', color: '#452343' }}>
+                                “{item.quote}”
+                              </p>
+                            )}
+                            <p className="text-sm font-medium" style={{ color: '#452343' }}>
+                              {item.comparison}
+                            </p>
+                            <p className="mt-2 text-xs font-semibold" style={{ color: '#994F7E' }}>
+                              Recommendation: {item.recommendation}
+                            </p>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ============ PAGE 7: SETTINGS ============ */}
         {page === 'settings' && (
           <div key="page-settings" className="view-enter mx-auto max-w-3xl space-y-6">
             <div>
