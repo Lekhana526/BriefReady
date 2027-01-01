@@ -26,7 +26,7 @@ Click a screenshot to view it at full size.
 
 ### Core workflow
 
-1. Paste a client request and review its original wording.
+1. Paste a client request, or upload a .txt, .md, .csv, .pdf or .docx file, and review the text before analysis.
 2. Extract deliverables, features, constraints, dates and responsibilities using AI.
 3. Classify requirements as Confirmed, Unclear or Missing, with exact evidence where available.
 4. Flag vague wording and unanswered decisions.
@@ -55,6 +55,7 @@ The user remains responsible for reviewing and agreeing the final scope with the
 | Validation | Pydantic, Python rules and regular expressions | JSON schema, exact quote checks, source offsets and ambiguity flags |
 | Testing | pytest, FastAPI TestClient / HTTPX, manual browser checks | Validate rules, APIs, clarification behavior and the live workflow |
 | Deployment | Render, GitHub | Single public web service serving the React build and FastAPI backend |
+| File extraction | pypdf, python-docx | Read text from PDF and Word uploads |
 
 No user accounts or database are required. The only external AI integration is Gemini. The frontend keeps draft edits and reply history in session memory.
 
@@ -192,7 +193,7 @@ Set the Gemini key and model in the Render environment. Set `VITE_API_URL` to th
 | POST | `/clarify` | `{"previous": analysis, "reply":"client reply"}` → updated analysis, conflict/update records, change impacts |
 | POST | `/scope-check` | `{"previous": analysis, "new_request":"later client message"}` → scope comparison items |
 | POST | `/dependencies` | `{"analysis": analysis}` → dependency nodes, edges and build order |
-
+| POST | /extract-file | Uploaded file → extracted text; empty files are rejected |
 Here, `analysis` is the complete raw AnalysisResponse returned by `/analyze` or the updated analysis returned by `/clarify`, not a display-formatted project summary.
 
 ### Fresh-clone setup verification (1 January 2027)
