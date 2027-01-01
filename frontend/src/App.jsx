@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { analyze, sendClarify, checkScope, fetchDependencies } from './api'
+import { analyze, sendClarify, checkScope, fetchDependencies, extractFile } from './api'
 import { SAMPLE } from './mock'
 import Source from './Source'
 import DependencyGraph from './DependencyGraph'
 import FeasibilityPanel from './FeasibilityPanel'
 import Icon from './Icons'
 
-const MAX = 5000
+const MAX = 12000
 const GROUPS = { confirmed: 'Confirmed', unclear: 'Unclear', missing: 'Missing' }
 const TYPE_LABELS = {
   deliverable: 'Deliverable',
@@ -132,7 +132,7 @@ export default function App() {
   const [reply, setReply] = useState('')
   const [changes, setChanges] = useState([])
   const [answeredIds, setAnsweredIds] = useState([])
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState(null) // { text, kind: 'success' | 'warning' | 'error' }
   const [busy, setBusy] = useState(false)
   const [confirmNew, setConfirmNew] = useState(false)
 
@@ -158,6 +158,7 @@ export default function App() {
   const [editingQuestionId, setEditingQuestionId] = useState(null)
 
   const headingRef = useRef(null)
+  const fileInputRef = useRef(null)
   const navigated = useRef(false)
 
   useEffect(() => {
@@ -208,8 +209,8 @@ export default function App() {
       : ''
 
   async function run(task) {
-    setBusy(true); setNote('')
-    try { await task() } catch (e) { setNote(e.message) }
+    setBusy(true); setNote(null)
+    try { await task() } catch (e) { setNote({ text: e.message, kind: 'error' }) }
     setBusy(false)
   }
 
@@ -234,7 +235,7 @@ export default function App() {
   }
 
   function onAnalyse() {
-    if (!input.trim()) return setNote('Paste a client request first.')
+    if (!input.trim()) return setNote({ text: 'Paste a client request first.', kind: 'warning' })
     if (data && !confirmNew) { setConfirmNew(true); return }
     run(async () => {
       const result = await analyze(input)
@@ -261,7 +262,7 @@ export default function App() {
   }
 
   function onReply() {
-    if (!reply.trim()) return setNote("Paste the client's reply first.")
+    if (!reply.trim()) return setNote({ text: "Paste the client's reply first.", kind: 'warning' })
     run(async () => {
       const res = await sendClarify({
         previous: data.raw,
@@ -270,7 +271,7 @@ export default function App() {
         questions: data.questions,
       })
       const updates = res.updates || []
-      if (!updates.length) return setNote('No answers were recognised. Type them into the brief by hand.')
+      if (!updates.length) return setNote({ text: 'No answers were recognised. Type them into the brief by hand.', kind: 'warning' })
 
       const updatedReqs = res.analysis?.items || []
       const mapped = updates.map((u) => {
@@ -357,8 +358,8 @@ export default function App() {
   }
 
   async function copy(text, what) {
-    try { await navigator.clipboard.writeText(text); setNote(`${what} copied.`) }
-    catch { setNote('Copying is blocked in this browser. Select the text and copy it manually.') }
+    try { await navigator.clipboard.writeText(text); setNote({ text: `${what} copied.`, kind: 'success' }) }
+    catch { setNote({ text: 'Copying is blocked in this browser. Select the text and copy it manually.', kind: 'error' }) }
   }
 
   function clearSession() {
@@ -380,33 +381,50 @@ export default function App() {
     setEditingItemId(null)
     setEditingGoal(false)
     setEditingQuestionId(null)
-    setNote('Workspace cleared.')
+    setNote({ text: 'Workspace cleared.', kind: 'success' })
     navigate('dashboard')
+  }
+
+  async function onFileUpload(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true)
+    setNote(null)
+    try {
+      const res = await extractFile(file)
+      setInput(res.text)
+      setConfirmNew(false)
+      setNote({ text: `Loaded text from ${res.filename}. Review it and click Analyse Request.`, kind: 'success' })
+    } catch (err) {
+      setNote({ text: err.message, kind: 'error' })
+    }
+    setBusy(false)
   }
 
   async function loadDependencies() {
     if (!data || depBusy) return
     setDepBusy(true)
-    setNote('')
+    setNote(null)
     try {
       const res = await fetchDependencies({ analysis: data.raw, items: data.items })
       setDepData(res)
     } catch (e) {
-      setNote(e.message)
+      setNote({ text: e.message, kind: 'error' })
     }
     setDepBusy(false)
   }
 
   async function onScopeCheck() {
-    if (!data) return setNote('Analyse an original client request first.')
-    if (!scopeInput.trim()) return setNote("Paste the client's new request first.")
+    if (!data) return setNote({ text: 'Analyse an original client request first.', kind: 'warning' })
+    if (!scopeInput.trim()) return setNote({ text: "Paste the client's new request first.", kind: 'warning' })
     setScopeBusy(true)
-    setNote('')
+    setNote(null)
     try {
       const res = await checkScope({ previous: data.raw, new_request: scopeInput })
       setScopeResult(res)
     } catch (e) {
-      setNote(e.message)
+      setNote({ text: e.message, kind: 'error' })
     }
     setScopeBusy(false)
   }
@@ -655,21 +673,28 @@ export default function App() {
       {/* Main Content */}
       <main className="relative z-10 mx-auto max-w-6xl px-4 py-7 md:px-8 md:py-9">
         {/* Persistent Status Banner */}
-        {note && (
-          <div
-            role="status"
-            className="blush-card-soft mb-6 flex items-center justify-between gap-3 border-l-4 px-4 py-3 text-sm"
-            style={{ borderLeftColor: '#16944F' }}
-          >
-            <div className="flex items-center gap-2.5 font-semibold" style={{ color: '#12633B' }}>
-              <Icon name="check-circle" size={17} />
-              <span>{note}</span>
+        {note && (() => {
+          const isError = note.kind === 'error'
+          const isWarning = note.kind === 'warning'
+          const border = isError ? '#DC2626' : isWarning ? '#E45C0E' : '#16944F'
+          const bg = isError ? '#FEF2F2' : isWarning ? '#FDDCC1' : '#FFFFFF'
+          const fg = isError ? '#B91C1C' : isWarning ? '#A83A16' : '#12633B'
+          return (
+            <div
+              role="status"
+              className="blush-card-soft mb-6 flex items-center justify-between gap-3 border-l-4 px-4 py-3 text-sm"
+              style={{ borderLeftColor: border, background: bg }}
+            >
+              <div className="flex items-center gap-2.5 font-semibold" style={{ color: fg }}>
+                <Icon name={isError || isWarning ? 'alert' : 'check-circle'} size={17} />
+                <span>{note.text}</span>
+              </div>
+              <button type="button" className="btn-ghost p-1" aria-label="Dismiss status message" onClick={() => setNote(null)}>
+                <Icon name="x" size={16} />
+              </button>
             </div>
-            <button type="button" className="btn-ghost p-1" aria-label="Dismiss status message" onClick={() => setNote('')}>
-              <Icon name="x" size={16} />
-            </button>
-          </div>
-        )}
+          )
+        })()}
 
         {/* ============ PAGE 1: DASHBOARD ============ */}
         {page === 'dashboard' && (
@@ -858,9 +883,29 @@ export default function App() {
             </div>
 
             <div className="blush-card p-6 md:p-7">
-              <label htmlFor="req" className="section-title mb-2.5 block text-base">
-                Client Request
-              </label>
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="req" className="section-title text-base">
+                  Client Request
+                </label>
+                <div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".txt,.md,.csv,.pdf,.docx"
+                    className="hidden"
+                    onChange={onFileUpload}
+                  />
+                  <button
+                    type="button"
+                    className="btn-outline btn-sm"
+                    disabled={busy}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Icon name="upload" size={14} />
+                    <span>Upload File (.txt, .pdf, .docx)</span>
+                  </button>
+                </div>
+              </div>
               <textarea
                 id="req"
                 className="blush-input client min-h-[220px] resize-y p-4 text-[15px]"
@@ -1192,7 +1237,11 @@ export default function App() {
                               {i.flag && (
                                 <div className="status-unclear mt-3 flex items-start gap-2 rounded-xl px-3 py-2 text-xs font-semibold">
                                   <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
-                                  <span>Needs your review: {i.flag}</span>
+                                  <span>
+                                    {i.status === 'missing'
+                                      ? 'Not mentioned in the request; please confirm.'
+                                      : `Needs your review: ${i.flag}`}
+                                  </span>
                                 </div>
                               )}
 
@@ -1255,7 +1304,7 @@ export default function App() {
                     className="btn-outline w-full sm:w-auto"
                     onClick={() => {
                       saveDraftSnapshot(data)
-                      setNote('Draft saved to this session.')
+                      setNote({ text: 'Draft saved to this session.', kind: 'success' })
                     }}
                   >
                     <Icon name="save" size={15} />

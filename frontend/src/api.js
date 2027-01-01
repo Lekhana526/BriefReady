@@ -1,17 +1,34 @@
 import { SAMPLE, mockAnalyze, mockReply } from './mock'
 
-const RAW_URL = import.meta.env.VITE_API_URL
+const RAW_URL = (import.meta.env.VITE_API_URL || '').trim()
 export const DEMO = RAW_URL === 'demo'
-export const API_URL = (DEMO ? '' : RAW_URL || 'https://briefready-88v1.onrender.com').replace(/\/$/, '')
+export const API_URL = DEMO ? '' : RAW_URL.replace(/\/$/, '')
 
-const formatProjectTitle = (projectType, fallbackText) => {
-  if (!projectType || projectType === 'unknown') {
-    const first = fallbackText?.split(/[.!?\n]/)[0]?.trim()
-    return first ? (first.length > 64 ? `${first.slice(0, 61)}...` : first) : 'Client Project Brief'
+const cleanTitle = (text = '') => {
+  const trimmed = text.trim().replace(/[.!?]+$/, '')
+  if (!trimmed) return ''
+  return trimmed.length > 70 ? `${trimmed.slice(0, 67)}...` : trimmed
+}
+
+const formatProjectTitle = (items, projectType, fallbackText) => {
+  const primary =
+    items.find((i) => i.status === 'confirmed' && i.type === 'deliverable') ||
+    items.find((i) => i.status === 'confirmed' && i.type === 'feature') ||
+    items.find((i) => i.status === 'confirmed') ||
+    items.find((i) => i.type === 'deliverable' || i.type === 'feature')
+
+  if (primary?.text) {
+    const title = cleanTitle(primary.text)
+    if (title) return title
   }
-  return projectType
-    .replace(/[_-]+/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase())
+
+  const firstSentence = cleanTitle(fallbackText?.split(/[.!?\n]/)[0] || '')
+  if (firstSentence) return firstSentence
+
+  if (projectType && !['unknown', 'other'].includes(projectType.toLowerCase())) {
+    return projectType.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+  }
+  return 'Client Project Brief'
 }
 
 const normalizeCategory = (category = '') => {
@@ -63,7 +80,7 @@ export function normalizeAnalysis(res) {
 
   return {
     source: res.original_request,
-    title: formatProjectTitle(res.project_type, res.original_request),
+    title: formatProjectTitle(items, res.project_type, res.original_request),
     projectType: res.project_type,
     backendBrief: res.brief,
     checklist,
@@ -75,6 +92,9 @@ export function normalizeAnalysis(res) {
 }
 
 async function post(path, body) {
+  if (!API_URL) {
+    throw new Error('Backend URL is missing. Set VITE_API_URL in your deployment environment variables.')
+  }
   let res
   try {
     res = await fetch(API_URL + path, {
@@ -257,4 +277,47 @@ export async function fetchDependencies({ analysis, items }) {
     edges,
     build_order: nodes.map((n) => n.id),
   }
+}
+
+export async function extractFile(file) {
+  const name = file?.name || 'upload.txt'
+  const ext = name.split('.').pop()?.toLowerCase() || ''
+
+  if (DEMO || ['txt', 'md', 'csv'].includes(ext)) {
+    if (!['txt', 'md', 'csv'].includes(ext) && DEMO) {
+      throw new Error('Demo mode only supports .txt files. Connect the live backend for .pdf and .docx.')
+    }
+    const text = (await file.text()).trim()
+    if (!text) throw new Error('The uploaded file is empty.')
+    return { filename: name, text: text.slice(0, 12000), char_count: Math.min(text.length, 12000) }
+  }
+
+  if (!API_URL) {
+    throw new Error('Backend URL is missing. Set VITE_API_URL in your deployment environment variables.')
+  }
+
+  const form = new FormData()
+  form.append('file', file)
+
+  let res
+  try {
+    res = await fetch(`${API_URL}/extract-file`, {
+      method: 'POST',
+      body: form,
+    })
+  } catch {
+    throw new Error('Could not connect to the backend to read this file. Please try again.')
+  }
+
+  if (!res.ok) {
+    let msg = 'Could not read this file. Please upload a valid .txt, .pdf, or .docx file.'
+    try {
+      const err = await res.json()
+      if (typeof err?.detail === 'string') msg = err.detail
+    } catch {
+      // ignore non-JSON error
+    }
+    throw new Error(msg)
+  }
+  return res.json()
 }
