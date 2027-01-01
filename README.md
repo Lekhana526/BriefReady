@@ -238,7 +238,7 @@ Paste this fictional request:
 4. In Scope Check, paste: “Keep the email after volunteer approval. Send an SMS when a claim is submitted. Change photo access to logged-in students only.” Review whether each request is already included, new or modified.
 5. In Clarification, paste: “Only logged-in students should be able to view found-item photos. The launch date is 31 January 2027.” The date can be updated, while the access conflict is held for review and potential impacts are shown.
 
-This is synthetic data, not an actual client project.
+This is synthetic data,just for testing.
 
 ## Testing
 
